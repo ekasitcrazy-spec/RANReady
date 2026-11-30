@@ -1728,7 +1728,7 @@ html,body#app-body{background:var(--ran-bg)!important;color:var(--ran-white)!imp
         let currentUser = '';
         let currentRole = '';
         let authToken = '';
-        const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbw1NahUZidSTsKpjZByVzjS7nw1c-WfmJYxV19SI1mfrxfjPKqoCqE_mAx_ZtBjpF0/exec';
+        const SHEET_API_URL = 'https://script.google.com/macros/s/AKfycbxJzqo3g6lZlyCFVoE8zreRWydw91VuMzGwE9tF1eA9VwXCteX3M84L24wBeZEX5cNs/exec';
         const TRANSACTION_STORAGE_PREFIX = `ran99_${new URL(SHEET_API_URL).pathname.split('/')[3]}_`;
 
         function transactionStorageKey(name) {
@@ -1913,21 +1913,12 @@ html,body#app-body{background:var(--ran-bg)!important;color:var(--ran-white)!imp
 
             transactionLoadPromise = (async () => {
                 try {
-                    const url = new URL(SHEET_API_URL);
-                    url.searchParams.set('token', authToken);
-                    // Avoid a stale browser cache when users log in or press Refresh.
-                    const response = await fetch(url.toString(), { cache: 'no-store' });
-                    if (!response.ok) throw new Error(`Google Sheets ตอบกลับสถานะ ${response.status}`);
-
-                    const responseText = await response.text();
-                    let data;
-                    try {
-                        data = JSON.parse(responseText);
-                    } catch {
-                        throw new Error(responseText.trim().slice(0, 250) || 'Google Sheets ส่งข้อมูลที่อ่านไม่ออก');
-                    }
+                    // Read transactions through POST (same API path as login/add/update).
+                    // This avoids iOS Safari issues that can occur with the Apps Script
+                    // ContentService redirect on cross-origin GET requests.
+                    const data = await callSheetApi({ action: 'list', token: authToken });
                     if (!Array.isArray(data)) {
-                        throw new Error(data && data.error ? data.error : 'ข้อมูลจาก Google Sheets ไม่อยู่ในรูปแบบรายการ');
+                        throw new Error('ข้อมูลจาก Google Sheets ไม่อยู่ในรูปแบบรายการ');
                     }
 
                     const validRows = data.filter(row => row && (
@@ -3163,11 +3154,13 @@ function srvKey(){return (typeof transactionStorageKey==='function'?transactionS
 let srvData=[]; try{srvData=JSON.parse(localStorage.getItem(srvKey())||'[]')}catch(e){srvData=[]}
 window.getFinanceServerList=()=>srvData.map(s=>({id:String(s.id),name:String(s.name)}));
 window.getFinanceServerName=id=>{const s=srvData.find(x=>String(x.id)===String(id));return s?s.name:'ไม่พบชื่อเซิร์ฟเวอร์'};
+window.srvRenameServer=srvRenameServer;
 function srvSave(){localStorage.setItem(srvKey(),JSON.stringify(srvData));srvRender()}
 function srvFmt(v){return Number(v||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})+' ฿'}
 function srvTransactions(s){return {incomes:incomes.filter(e=>e.serverId===s.id),expenses:expenses.filter(e=>e.serverId===s.id)}}
 function srvCalc(s){let tx=srvTransactions(s),income=tx.incomes.reduce((a,e)=>a+Number(e.amount),0),expense=tx.expenses.reduce((a,e)=>a+Number(e.amount),0);return {income,expense,profit:income-expense}}
 function srvAddServer(){let el=document.getElementById('srv-new-name'),name=el.value.trim();if(!name){alert('กรุณาใส่ชื่อเซิร์ฟเวอร์');return}if(srvData.some(x=>x.name.toLowerCase()===name.toLowerCase())){alert('ชื่อเซิร์ฟเวอร์นี้มีแล้ว');return}srvData.push({id:'server'+Date.now(),name});el.value='';srvSave()}
+function srvRenameServer(id){const s=srvData.find(x=>String(x.id)===String(id));if(!s)return;const next=prompt('แก้ไขชื่อเซิร์ฟเวอร์:',s.name);if(next===null)return;const name=next.trim();if(!name){alert('ชื่อเซิร์ฟเวอร์ห้ามว่าง');return}if(srvData.some(x=>String(x.id)!==String(id)&&String(x.name).toLowerCase()===name.toLowerCase())){alert('ชื่อเซิร์ฟเวอร์นี้มีแล้ว');return}s.name=name;srvSave();if(window.activeServerFinanceId===id){const banner=document.getElementById('server-finance-banner');if(banner)banner.textContent='กำลังบันทึกข้อมูลของเซิร์ฟ: '+s.name+' — ตารางด้านล่างจะแสดงเฉพาะเซิร์ฟนี้';}}
 function financeView(view, toolId){
  const app=document.getElementById('app-content');
  const pageIds=['section-dashboard','section-server-finance','server-finance-context','income-panel','expense-panel','finance-chart-panel','section-price-compare','section-profit-calc','section-merchant-percent','section-stock-flip','section-split-bundle'];
@@ -3210,7 +3203,7 @@ function srvOpen(id){window.activeServerFinanceId=id;window.__ranViewingUnassign
 function srvOpenUnassigned(){window.activeServerFinanceId=null;window.__ranViewingUnassigned=true;financeView('entry');document.querySelectorAll('#server-nav-list a[data-server-id]').forEach(a=>a.classList.remove('ran-server-active'));const banner=document.getElementById('server-finance-banner');if(banner)banner.textContent='กำลังตรวจสอบรายการเก่าที่ยังไม่ระบุเซิร์ฟเวอร์ — เลือกชื่อเซิร์ฟเวอร์ในแต่ละแถวเพื่อผูกข้อมูลกลับเข้าระบบ';renderAll();document.getElementById('income-panel').scrollIntoView({behavior:'smooth',block:'start'});}
 function srvDelete(id){let s=srvData.find(x=>x.id===id);if(s&&confirm('ลบชื่อเซิร์ฟเวอร์ '+s.name+' หรือไม่? รายการที่บันทึกไว้จะยังอยู่ในข้อมูลเดิม แต่จะไม่ถูกจัดเข้าภาพรวมเซิร์ฟอีก')){srvData=srvData.filter(x=>x.id!==id);if(window.activeServerFinanceId===id)window.activeServerFinanceId=null;srvSave()}}
 function srvRender(){let knownServerIds=new Set(srvData.map(s=>String(s.id)));let unassignedCount=[...incomes,...expenses].filter(t=>!t.serverId||!knownServerIds.has(String(t.serverId))).length;let nav=document.getElementById('server-nav-list');if(nav)nav.innerHTML=srvData.map(s=>`<a data-server-id="${s.id}" onclick="srvOpen('${s.id}');return false" href="#section-dashboard" class="flex items-center gap-3 text-slate-300 hover:bg-slate-700 p-2 rounded text-sm"><i class="fa-solid fa-server w-5 text-center text-sky-300"></i><span class="sidebar-text truncate">${s.name}</span></a>`).join('')+`<a onclick="srvOpenUnassigned();return false" href="#section-dashboard" class="flex items-center gap-3 text-amber-200 hover:bg-slate-700 p-2 rounded text-sm"><i class="fa-solid fa-box-archive w-5 text-center"></i><span class="sidebar-text truncate">รายการเก่ายังไม่ผูก (${unassignedCount})</span></a>`;
-let cards=document.getElementById('srv-server-list');if(cards)cards.innerHTML=(srvData.length?srvData.map(s=>{let t=srvCalc(s);return `<div class="rounded-xl border border-sky-100 bg-gradient-to-br from-white to-sky-50 p-4 shadow-sm"><div class="flex justify-between"><div><b class="text-slate-800">${s.name}</b><div class="text-xs text-slate-400">${srvTransactions(s).incomes.length+srvTransactions(s).expenses.length} รายการ</div></div><button onclick="srvDelete('${s.id}')" class="text-slate-300 hover:text-red-500"><i class="fa-solid fa-trash"></i></button></div><div class="grid grid-cols-3 gap-2 mt-3 text-xs"><div><span class="text-slate-400">รายรับ</span><b class="block text-emerald-600">${srvFmt(t.income)}</b></div><div><span class="text-slate-400">รายจ่าย</span><b class="block text-rose-500">${srvFmt(t.expense)}</b></div><div><span class="text-slate-400">สุทธิ</span><b class="block ${t.profit>=0?'text-sky-700':'text-rose-600'}">${srvFmt(t.profit)}</b></div></div><button onclick="srvOpen('${s.id}')" class="mt-3 w-full rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm p-2">ใช้เซิร์ฟนี้ในช่องข้อมูลรายรับ/รายจ่าย</button></div>`}).join(''):'<div class="text-sm text-slate-400">ยังไม่มีเซิร์ฟเวอร์ เพิ่มชื่อด้านบนเพื่อเริ่มต้น</div>')+`<div class="rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm"><div class="font-bold text-amber-900"><i class="fa-solid fa-box-archive mr-1"></i> รายการเก่าที่ยังไม่ระบุเซิร์ฟ</div><div class="mt-1 text-xs text-amber-800">พบ ${unassignedCount.toLocaleString('th-TH')} รายการที่ยังไม่ผูกกับเซิร์ฟเวอร์</div><button onclick="srvOpenUnassigned()" class="mt-3 w-full rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm p-2">ตรวจสอบและเลือกเซิร์ฟเวอร์</button></div>`;
+let cards=document.getElementById('srv-server-list');if(cards)cards.innerHTML=(srvData.length?srvData.map(s=>{let t=srvCalc(s);return `<div class="rounded-xl border border-sky-100 bg-gradient-to-br from-white to-sky-50 p-4 shadow-sm"><div class="flex justify-between"><div><b class="text-slate-800">${s.name}</b><div class="text-xs text-slate-400">${srvTransactions(s).incomes.length+srvTransactions(s).expenses.length} รายการ</div></div><div class="flex items-center gap-2"><button type="button" onclick="srvRenameServer('${s.id}')" title="แก้ไขชื่อเซิร์ฟเวอร์" class="text-sky-500 hover:text-sky-700"><i class="fa-solid fa-pen"></i></button><button onclick="srvDelete('${s.id}')" class="text-slate-300 hover:text-red-500"><i class="fa-solid fa-trash"></i></button></div></div><div class="grid grid-cols-3 gap-2 mt-3 text-xs"><div><span class="text-slate-400">รายรับ</span><b class="block text-emerald-600">${srvFmt(t.income)}</b></div><div><span class="text-slate-400">รายจ่าย</span><b class="block text-rose-500">${srvFmt(t.expense)}</b></div><div><span class="text-slate-400">สุทธิ</span><b class="block ${t.profit>=0?'text-sky-700':'text-rose-600'}">${srvFmt(t.profit)}</b></div></div><button onclick="srvOpen('${s.id}')" class="mt-3 w-full rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm p-2">ใช้เซิร์ฟนี้ในช่องข้อมูลรายรับ/รายจ่าย</button></div>`}).join(''):'<div class="text-sm text-slate-400">ยังไม่มีเซิร์ฟเวอร์ เพิ่มชื่อด้านบนเพื่อเริ่มต้น</div>')+`<div class="rounded-xl border border-amber-200 bg-amber-50 p-4 shadow-sm"><div class="font-bold text-amber-900"><i class="fa-solid fa-box-archive mr-1"></i> รายการเก่าที่ยังไม่ระบุเซิร์ฟ</div><div class="mt-1 text-xs text-amber-800">พบ ${unassignedCount.toLocaleString('th-TH')} รายการที่ยังไม่ผูกกับเซิร์ฟเวอร์</div><button onclick="srvOpenUnassigned()" class="mt-3 w-full rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-sm p-2">ตรวจสอบและเลือกเซิร์ฟเวอร์</button></div>`;
 let rows=document.getElementById('srv-overview-rows'),allI=0,allE=0;if(rows){rows.innerHTML=srvData.map(s=>{let t=srvCalc(s);allI+=t.income;allE+=t.expense;const rateBase=t.profit>=0?t.income:t.expense;const ratePct=rateBase>0?(t.profit/rateBase*100):0;return `<tr class="border-b border-sky-50 hover:bg-sky-50"><td class="px-3 py-2 font-semibold">${s.name}</td><td class="px-3 py-2 text-right text-emerald-600">${srvFmt(t.income)}</td><td class="px-3 py-2 text-right text-rose-500">${srvFmt(t.expense)}</td><td class="px-3 py-2 text-right font-bold ${t.profit>=0?'text-sky-700':'text-rose-600'}">${srvFmt(t.profit)}</td><td class="px-3 py-2 text-right"><span class="ran-margin-pill">${ratePct.toFixed(2)}%</span></td></tr>`}).join('')+'<tr class="bg-sky-50 font-bold"><td class="px-3 py-2">รวมทุกเซิร์ฟ</td><td class="px-3 py-2 text-right text-emerald-600">'+srvFmt(allI)+'</td><td class="px-3 py-2 text-right text-rose-500">'+srvFmt(allE)+'</td><td class="px-3 py-2 text-right '+((allI-allE)>=0?'text-sky-700':'text-rose-600')+'">'+srvFmt(allI-allE)+'</td><td class="px-3 py-2 text-right"><span class="ran-margin-pill">'+((allI-allE)>=0?(allI>0?((allI-allE)/allI*100):0):(allE>0?((allI-allE)/allE*100):0)).toFixed(2)+'%</span></td></tr>';document.getElementById('srv-all-income').textContent=srvFmt(allI);document.getElementById('srv-all-expense').textContent=srvFmt(allE);let p=document.getElementById('srv-all-profit');p.textContent=srvFmt(allI-allE);p.className='ran-kpi-value '+(allI-allE>=0?'text-sky-700':'text-rose-600');let total=allI+allE,ip=total?allI/total*100:0,ep=total?allE/total*100:0,deg=total?allI/total*360:0;let donut=document.getElementById('ran-dashboard-donut');if(donut)donut.style.background=`conic-gradient(#20b9ff 0deg ${deg}deg,#f46ca6 ${deg}deg 360deg)`;let setTxt=(id,val)=>{let el=document.getElementById(id);if(el)el.textContent=val};setTxt('ran-donut-income',srvFmt(allI));setTxt('ran-donut-expense',srvFmt(allE));setTxt('ran-donut-income-percent',ip.toFixed(1)+'%');setTxt('ran-donut-expense-percent',ep.toFixed(1)+'%');setTxt('ran-donut-profit',srvFmt(allI-allE))}
 let detailBox=document.getElementById('srv-overview-details');if(detailBox){detailBox.innerHTML=srvData.length?srvData.map(s=>{let tx=srvTransactions(s),inc={},exp={};tx.incomes.forEach(e=>inc[e.name]=(inc[e.name]||0)+Number(e.amount));tx.expenses.forEach(e=>exp[e.name]=(exp[e.name]||0)+Number(e.amount));let t=srvCalc(s);return `<div class="rounded-xl border border-sky-100 overflow-hidden"><div class="bg-sky-100 text-sky-900 px-3 py-2 font-bold flex justify-between"><span>${s.name}</span><span class="text-sm ${t.profit>=0?'text-sky-700':'text-rose-600'}">สุทธิ ${srvFmt(t.profit)}</span></div><div class="grid md:grid-cols-2 gap-3 p-3"><div><b class="text-emerald-700">รายรับ</b>${Object.keys(inc).length?Object.entries(inc).map(([n,v])=>`<div class="flex justify-between border-b py-1 text-sm"><span>${n}</span><span class="text-emerald-600 font-semibold">${srvFmt(v)}</span></div>`).join(''):'<p class="text-xs text-slate-400 py-1">ยังไม่มีรายรับ</p>'}</div><div><b class="text-rose-600">รายจ่าย</b>${Object.keys(exp).length?Object.entries(exp).map(([n,v])=>`<div class="flex justify-between border-b py-1 text-sm"><span>${n}</span><span class="text-rose-600 font-semibold">${srvFmt(v)}</span></div>`).join(''):'<p class="text-xs text-slate-400 py-1">ยังไม่มีรายจ่าย</p>'}</div></div></div>`}).join(''):'<p class="text-sm text-slate-400">เพิ่มเซิร์ฟเวอร์และบันทึกข้อมูลจากช่องรายรับ/รายจ่ายก่อน</p>'}
 }
@@ -5410,6 +5403,89 @@ window.addEventListener('load',()=>{ranUpdatePeriodStats();});
 #section-dashboard #srv-overview-details > div > div:nth-child(2) > div:first-child > div span:last-child { color: #24e6b4 !important; font-weight: 800 !important; }
 #section-dashboard #srv-overview-details > div > div:nth-child(2) > div:nth-child(2) > div span:first-child { color: #edf7ff !important; }
 #section-dashboard #srv-overview-details > div > div:nth-child(2) > div:nth-child(2) > div span:last-child { color: #ff79b8 !important; font-weight: 800 !important; }
+</style>
+
+
+<style id="ran-mobile-responsive-final-v1">
+/* Mobile-first finishing pass: correct conflicting legacy mobile rules without touching app logic. */
+@media (max-width: 767px) {
+  html, body { width:100%; max-width:100%; overflow-x:hidden!important; }
+  #app-shell:not(.app-locked) { display:flex!important; flex-direction:column!important; width:100%!important; min-width:0!important; height:auto!important; min-height:100dvh!important; overflow-x:hidden!important; }
+  #app-shell>main { width:100%!important; min-width:0!important; max-width:100%!important; height:auto!important; min-height:100dvh!important; overflow-x:hidden!important; overflow-y:auto!important; }
+  #app-shell>main>.app-topbar { position:sticky!important; top:0!important; z-index:30!important; display:flex!important; width:100%!important; min-width:0!important; height:auto!important; min-height:48px!important; max-height:none!important; flex-basis:auto!important; padding:6px 9px!important; gap:7px!important; }
+  #app-shell>main>.app-topbar>div:first-child { min-width:0!important; flex:1 1 auto!important; gap:6px!important; }
+  #app-shell>main>.app-topbar p { font-size:clamp(10px,3.1vw,12px)!important; line-height:1.25!important; white-space:normal!important; overflow-wrap:anywhere!important; }
+  #mobile-menu-button { width:34px!important; height:34px!important; min-width:34px!important; flex:0 0 34px!important; }
+  #logout-button { min-height:32px!important; padding:5px 7px!important; font-size:10px!important; }
+  #sidebar { position:fixed!important; inset:0 auto 0 0!important; width:min(280px,86vw)!important; min-width:0!important; max-width:86vw!important; height:100dvh!important; flex:0 0 auto!important; transform:translateX(-105%)!important; z-index:50!important; }
+  #sidebar.mobile-open { transform:translateX(0)!important; }
+  #sidebar.collapsed { width:min(280px,86vw)!important; }
+  #sidebar.collapsed .sidebar-text, #sidebar.collapsed #sidebar-title { display:block!important; }
+  #sidebar.collapsed nav a { justify-content:flex-start!important; padding-left:10px!important; padding-right:10px!important; }
+  #app-content, #app-content.ran-page-mode { width:100%!important; max-width:100%!important; min-width:0!important; padding:10px 9px 22px!important; gap:10px!important; box-sizing:border-box!important; overflow-x:hidden!important; }
+  #section-dashboard { width:100%!important; max-width:100%!important; min-width:0!important; box-sizing:border-box!important; }
+  #section-dashboard .ran-dash-hero { height:auto!important; min-height:104px!important; max-height:none!important; padding:14px 12px!important; box-sizing:border-box!important; background-position:center!important; }
+  #section-dashboard .ran-dash-title { font-size:clamp(22px,6vw,28px)!important; line-height:1.12!important; }
+  #section-dashboard .ran-dash-subtitle { font-size:11px!important; line-height:1.3!important; }
+  #section-dashboard .ran-dash-kpis { display:grid!important; grid-template-columns:repeat(3,minmax(0,1fr))!important; gap:7px!important; padding:8px!important; box-sizing:border-box!important; }
+  #section-dashboard .ran-kpi { display:flex!important; flex-direction:column!important; justify-content:center!important; align-items:flex-start!important; gap:5px!important; width:auto!important; min-width:0!important; height:auto!important; min-height:92px!important; max-height:none!important; padding:9px!important; box-sizing:border-box!important; }
+  #section-dashboard .ran-kpi-icon { width:32px!important; height:32px!important; min-width:32px!important; flex:0 0 32px!important; font-size:14px!important; }
+  #section-dashboard .ran-kpi-label { display:block!important; font-size:clamp(8px,2.5vw,10px)!important; line-height:1.25!important; white-space:normal!important; }
+  #section-dashboard .ran-kpi-value { font-size:clamp(15px,4.4vw,19px)!important; line-height:1.05!important; white-space:nowrap!important; }
+  #section-dashboard .ran-dash-main-grid { display:grid!important; grid-template-columns:minmax(0,1fr)!important; gap:9px!important; padding:0 8px 9px!important; box-sizing:border-box!important; }
+  #section-dashboard .ran-dash-panel { width:100%!important; min-width:0!important; height:auto!important; min-height:0!important; max-height:none!important; box-sizing:border-box!important; }
+  #section-dashboard .ran-dash-panel-title { font-size:12px!important; line-height:1.3!important; padding:10px!important; }
+  #section-dashboard .ran-dash-table-wrap { width:100%!important; max-width:100%!important; overflow-x:auto!important; -webkit-overflow-scrolling:touch!important; }
+  #section-dashboard .ran-dash-table { width:560px!important; min-width:560px!important; max-width:none!important; table-layout:auto!important; }
+  #section-dashboard .ran-dash-table th, #section-dashboard .ran-dash-table td { font-size:11px!important; padding:8px 7px!important; white-space:nowrap!important; }
+  #section-dashboard .ran-dash-ratio .ran-ratio-content { display:flex!important; flex-wrap:wrap!important; justify-content:center!important; gap:14px!important; padding:12px!important; min-height:0!important; height:auto!important; }
+  #section-dashboard .ran-dash-ratio .ran-donut { width:150px!important; height:150px!important; min-width:150px!important; flex:0 0 150px!important; }
+  #section-dashboard .ran-dash-ratio .ran-donut::before { width:72%!important; height:72%!important; }
+  #section-dashboard .ran-ratio-legend { display:flex!important; flex-direction:column!important; gap:8px!important; font-size:12px!important; }
+  #section-dashboard .ran-dash-details { margin:0 8px 8px!important; padding:0 8px 8px!important; width:auto!important; max-width:none!important; height:auto!important; min-height:0!important; max-height:none!important; overflow:visible!important; box-sizing:border-box!important; }
+  #section-dashboard .ran-dash-details-title { min-height:0!important; height:auto!important; padding:10px 3px!important; font-size:12px!important; }
+  #section-dashboard .ran-dash-detail-cards { display:grid!important; grid-template-columns:minmax(0,1fr)!important; gap:8px!important; width:100%!important; height:auto!important; min-height:0!important; max-height:none!important; overflow:visible!important; box-sizing:border-box!important; }
+  #section-dashboard .ran-dash-detail-cards>div { width:100%!important; min-width:0!important; min-height:0!important; height:auto!important; max-height:none!important; grid-column:auto!important; box-sizing:border-box!important; }
+  #section-dashboard .ran-dash-detail-cards>div:last-child:nth-child(odd):not(:only-child) { width:100%!important; grid-column:auto!important; justify-self:stretch!important; }
+  /* All non-dashboard sections and controls stay within the phone width. */
+  #app-content .overflow-x-auto { max-width:100%!important; -webkit-overflow-scrolling:touch!important; }
+  #app-content input, #app-content select, #app-content textarea { max-width:100%!important; box-sizing:border-box!important; }
+  #app-content button { min-height:36px; }
+}
+@media (max-width: 380px) {
+  #section-dashboard .ran-dash-kpis { gap:5px!important; padding:6px!important; }
+  #section-dashboard .ran-kpi { min-height:84px!important; padding:7px!important; }
+  #section-dashboard .ran-kpi-value { font-size:14px!important; }
+  #section-dashboard .ran-kpi-icon { width:28px!important;height:28px!important;min-width:28px!important;flex-basis:28px!important; }
+}
+</style>
+
+
+<style id="ran-mobile-layout-v2-final">
+/* Mobile drawer and viewport correction. Visual-only; finance and sync logic unchanged. */
+@media (max-width: 767px) {
+  html, body { width:100%; max-width:100%; overflow-x:hidden!important; overscroll-behavior-x:none; }
+  #app-shell:not(.app-locked) { position:relative!important; display:block!important; width:100%!important; min-width:0!important; max-width:100%!important; overflow:visible!important; }
+  #app-shell>main, #app-shell main { display:block!important; position:relative!important; width:100%!important; min-width:0!important; max-width:100vw!important; margin:0!important; height:auto!important; min-height:100dvh!important; overflow-x:hidden!important; box-sizing:border-box!important; }
+  #app-content, #app-content.ran-page-mode { width:100%!important; min-width:0!important; max-width:100vw!important; margin:0!important; box-sizing:border-box!important; }
+  #sidebar { position:fixed!important; top:0!important; left:0!important; bottom:0!important; inset-inline-start:0!important; width:min(300px,80vw)!important; min-width:0!important; max-width:80vw!important; height:100dvh!important; max-height:100dvh!important; transform:translateX(-110%)!important; transition:transform .24s ease!important; z-index:1001!important; box-sizing:border-box!important; flex:none!important; box-shadow:14px 0 38px rgba(0,0,0,.48)!important; overflow:hidden!important; }
+  #sidebar.mobile-open { transform:translateX(0)!important; }
+  #sidebar.collapsed { width:min(300px,80vw)!important; max-width:80vw!important; }
+  #sidebar nav { overflow-x:hidden!important; overflow-y:auto!important; -webkit-overflow-scrolling:touch!important; padding-bottom:24px!important; }
+  #sidebar nav a { min-height:42px!important; font-size:13px!important; }
+  #sidebar .sidebar-text, #sidebar #sidebar-title { display:block!important; }
+  #mobile-menu-backdrop { position:fixed!important; inset:0!important; z-index:1000!important; background:rgba(2,8,23,.72)!important; backdrop-filter:blur(2px)!important; }
+  #mobile-menu-backdrop.is-visible { display:block!important; }
+  #app-shell>main>.app-topbar { width:100%!important; max-width:100vw!important; min-width:0!important; box-sizing:border-box!important; }
+  #app-content .overflow-x-auto, .ran-dash-table-wrap { width:100%!important; max-width:100%!important; overflow-x:auto!important; -webkit-overflow-scrolling:touch!important; }
+  #app-content input, #app-content select, #app-content textarea, #app-content button { min-width:0!important; max-width:100%!important; box-sizing:border-box!important; }
+  #section-dashboard .ran-dash-kpis { grid-template-columns:repeat(3,minmax(0,1fr))!important; }
+  #section-dashboard .ran-dash-main-grid { grid-template-columns:minmax(0,1fr)!important; }
+}
+@media (max-width: 420px) {
+  #section-dashboard .ran-dash-kpis { grid-template-columns:repeat(2,minmax(0,1fr))!important; }
+  #section-dashboard .ran-kpi:last-child { grid-column:1 / -1!important; }
+}
 </style>
 
 </body>
